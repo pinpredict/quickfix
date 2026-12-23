@@ -25,20 +25,27 @@ import (
 	"github.com/quickfixgo/quickfix/config"
 )
 
+// loadSocketTimeout returns SocketTimeout, or zero when it is unset.
+func loadSocketTimeout(settings *SessionSettings) (time.Duration, error) {
+	if !settings.HasSetting(config.SocketTimeout) {
+		return 0, nil
+	}
+
+	if timeout, err := settings.DurationSetting(config.SocketTimeout); err == nil {
+		return timeout, nil
+	}
+
+	seconds, err := settings.IntSetting(config.SocketTimeout)
+	if err != nil {
+		return 0, err
+	}
+	return time.Duration(seconds) * time.Second, nil
+}
+
 func loadDialerConfig(settings *SessionSettings) (dialer proxy.ContextDialer, err error) {
 	stdDialer := &net.Dialer{}
-	if settings.HasSetting(config.SocketTimeout) {
-		timeout, err := settings.DurationSetting(config.SocketTimeout)
-		if err != nil {
-			timeoutInt, err := settings.IntSetting(config.SocketTimeout)
-			if err != nil {
-				return stdDialer, err
-			}
-
-			stdDialer.Timeout = time.Duration(timeoutInt) * time.Second
-		} else {
-			stdDialer.Timeout = timeout
-		}
+	if stdDialer.Timeout, err = loadSocketTimeout(settings); err != nil {
+		return stdDialer, err
 	}
 	dialer = stdDialer
 

@@ -56,9 +56,19 @@ func (i *Initiator) Start() (err error) {
 			return
 		}
 
+		// A peer that accepts the connection and never answers the handshake must not hold the
+		// attempt open, so the handshake is bounded even when SocketTimeout is unset.
+		var handshakeTimeout time.Duration
+		if handshakeTimeout, err = loadSocketTimeout(settings); err != nil {
+			return
+		}
+		if handshakeTimeout <= 0 {
+			handshakeTimeout = i.sessions[sessionID].LogonTimeout
+		}
+
 		i.wg.Add(1)
 		go func(sessID SessionID) {
-			i.handleConnection(i.sessions[sessID], tlsConfig, dialer)
+			i.handleConnection(i.sessions[sessID], tlsConfig, dialer, handshakeTimeout)
 			i.wg.Done()
 		}(sessionID)
 	}
@@ -143,7 +153,7 @@ func (i *Initiator) waitForReconnectInterval(reconnectInterval time.Duration) bo
 	return true
 }
 
-func (i *Initiator) handleConnection(session *session, tlsConfig *tls.Config, dialer proxy.ContextDialer) {
+func (i *Initiator) handleConnection(session *session, tlsConfig *tls.Config, dialer proxy.ContextDialer, handshakeTimeout time.Duration) {
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -165,7 +175,7 @@ func (i *Initiator) handleConnection(session *session, tlsConfig *tls.Config, di
 
 		ctx, cancel := context.WithCancel(context.Background())
 
-		// We start a goroutine in order to be able to cancel the dialer mid-connection
+		// We start a goroutine in order to be able to cancel the dialer or the TLS handshake mid-connection
 		// on receiving a stop signal to stop the initiator.
 		go func() {
 			select {
@@ -207,7 +217,10 @@ func (i *Initiator) handleConnection(session *session, tlsConfig *tls.Config, di
 				tlsConfig.ServerName = serverName
 			}
 			tlsConn := tls.Client(netConn, tlsConfig)
-			if err = tlsConn.Handshake(); err != nil {
+			handshakeCtx, cancelHandshake := context.WithTimeout(ctx, handshakeTimeout)
+			err = tlsConn.HandshakeContext(handshakeCtx)
+			cancelHandshake()
+			if err != nil {
 				session.log.OnEventf("Failed handshake: %v", err)
 				goto reconnect
 			}

@@ -597,7 +597,7 @@ const (
 	//  - A positive integer
 	SocketConnectPort string = "SocketConnectPort"
 
-	// SocketTimeout sets the duration of timeout for TLS handshake.
+	// SocketTimeout sets the duration of timeout for the TCP connect and, separately, for the TLS handshake.
 	// Only used for initiators.
 	//
 	// Example Values:
@@ -606,7 +606,7 @@ const (
 	//
 	// Required: No
 	//
-	// Default: 0 (no timeout)
+	// Default: 0 (no timeout on the connect; the TLS handshake is bounded by LogonTimeout)
 	//
 	// Valid Values:
 	//  - A valid go time.Duration
